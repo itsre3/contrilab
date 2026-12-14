@@ -9,8 +9,6 @@ import { validateClabPackage } from '../../src/utils/clabPackage.js'
 
 export const sharesRouter = Router()
 
-const bundledDemoIds = new Set(['phy-ohms-law', 'chm-acid-base', 'mcb-gram-staining'])
-
 function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex')
 }
@@ -79,9 +77,9 @@ function publicShare(row) {
   }
 }
 
-function shareUrl(request, shareId) {
+function shareUrl(_request, shareId) {
   if (config.publicBaseUrl) return `${config.publicBaseUrl.replace(/\/$/, '')}/practical/${shareId}`
-  return `${request.protocol}://${request.get('host')}/practical/${shareId}`
+  return `/practical/${shareId}`
 }
 
 sharesRouter.post('/', express.json({ limit: '25kb' }), authenticateInstallation, (request, response) => {
@@ -111,26 +109,54 @@ sharesRouter.post('/', express.json({ limit: '25kb' }), authenticateInstallation
   })
 })
 
+sharesRouter.get('/contributors', (_request, response) => {
+  const contributions = db.prepare(`
+    SELECT p.id, p.title, p.code, p.created_at
+    FROM practicals p
+    WHERE p.origin_installation_id IS NOT NULL
+    ORDER BY p.created_at DESC
+  `).all()
+  const contributorCount = db.prepare(`
+    SELECT COUNT(DISTINCT origin_installation_id) AS count
+    FROM practicals
+    WHERE origin_installation_id IS NOT NULL
+  `).get().count
+  response.json({
+    contributorCount,
+    contributions: contributions.map((item) => ({
+      practicalId: item.id,
+      title: item.title,
+      code: item.code,
+      createdAt: item.created_at,
+    })),
+  })
+})
+
 sharesRouter.get('/catalogue', (_request, response) => {
   const rows = db.prepare(`
-    SELECT id, stable_id, filename, title, description, code, department,
-           duration, academic_session, version, file_size, confirmed_at
-    FROM shares
-    WHERE status = 'confirmed'
-      AND revoked_at IS NULL
-      AND practical_status = 'published'
-      AND stable_id IS NOT NULL
-      AND title != ''
-    ORDER BY confirmed_at DESC
+    SELECT p.id, p.title, p.description, p.code, p.department, p.duration,
+           p.academic_session, p.version, p.status,
+           pv.id AS package_version_id, pv.storage_key, pv.file_size, pv.created_at,
+           (SELECT s.id FROM shares s
+            WHERE s.package_version_id = pv.id AND s.status = 'confirmed' AND s.revoked_at IS NULL
+            ORDER BY s.confirmed_at DESC LIMIT 1) AS share_id
+    FROM practicals p
+    JOIN practical_package_versions pv ON pv.id = (
+      SELECT pv2.id FROM practical_package_versions pv2
+      WHERE pv2.practical_id = p.id
+      ORDER BY pv2.revision DESC, pv2.created_at DESC LIMIT 1
+    )
+    WHERE p.status = 'published'
+      AND p.title != ''
+    ORDER BY p.title COLLATE NOCASE
   `).all()
-  const seen = new Set()
   const practicals = rows.flatMap((row) => {
-    if (bundledDemoIds.has(row.stable_id) || seen.has(row.stable_id)) return []
-    seen.add(row.stable_id)
+    if (!packageStorage.exists(row.storage_key)) return []
     return [{
-      id: row.stable_id,
-      shareId: row.id,
-      filename: row.filename,
+      id: row.id,
+      packageVersionId: row.package_version_id,
+      shareId: row.share_id || null,
+      filename: `${row.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'experiment'}.clab`,
       title: row.title,
       description: row.description,
       code: row.code,
@@ -139,10 +165,36 @@ sharesRouter.get('/catalogue', (_request, response) => {
       academicSession: row.academic_session,
       version: row.version,
       fileSize: row.file_size,
-      confirmedAt: row.confirmed_at,
+      confirmedAt: row.created_at,
     }]
   })
   response.json({ practicals })
+})
+
+sharesRouter.get('/package/:stableId/download', (request, response) => {
+  const row = db.prepare(`
+    SELECT pv.storage_key, pv.file_size, pv.sha256, p.title
+    FROM practicals p
+    JOIN practical_package_versions pv ON pv.id = (
+      SELECT pv2.id FROM practical_package_versions pv2
+      WHERE pv2.practical_id = p.id
+      ORDER BY pv2.revision DESC, pv2.created_at DESC LIMIT 1
+    )
+    WHERE p.id = ? AND p.status = 'published'
+  `).get(request.params.stableId)
+  if (!row || !packageStorage.exists(row.storage_key)) {
+    response.status(404).json({ error: 'Practical package not found.' })
+    return
+  }
+  const content = packageStorage.retrieve(row.storage_key)
+  if (content.length !== row.file_size || sha256(content) !== row.sha256) {
+    response.status(409).json({ error: 'The stored package could not be verified.' })
+    return
+  }
+  const filename = `${row.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'experiment'}.clab`
+  response.setHeader('Content-Type', 'application/vnd.contriblab.clab+json')
+  response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+  response.send(content)
 })
 
 sharesRouter.post('/:id/upload',
@@ -190,23 +242,103 @@ sharesRouter.post('/:id/upload',
       return
     }
 
-    try {
-      packageStorage.save(share.storage_key, request.body)
-    } catch {
-      response.status(500).json({ error: 'The package could not be stored.' })
+    const hash = sha256(request.body)
+    const stableId = metadata.stable_id
+    const preparedId = packageData.experiment.prepared.id
+    const title = packageData.experiment.prepared.title
+    if (!stableId || preparedId !== stableId || !title) {
+      response.status(400).json({ error: 'The package is missing its stable practical identity or title.' })
       return
+    }
+
+    const now = new Date().toISOString()
+    let practical = db.prepare('SELECT id FROM practicals WHERE id = ?').get(stableId)
+    if (!practical) {
+      db.prepare(`
+        INSERT INTO practicals (
+          id, title, description, code, department, duration, academic_session,
+          version, status, origin_installation_id, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        stableId,
+        metadata.title,
+        metadata.description,
+        metadata.code,
+        metadata.department,
+        metadata.duration,
+        metadata.academic_session,
+        metadata.version,
+        metadata.practical_status,
+        request.installation.id,
+        now,
+        now,
+      )
+    } else {
+      db.prepare(`
+        UPDATE practicals
+        SET title = ?, description = ?, code = ?, department = ?, duration = ?,
+            academic_session = ?, version = ?, status = ?, updated_at = ?
+        WHERE id = ?
+      `).run(
+        metadata.title,
+        metadata.description,
+        metadata.code,
+        metadata.department,
+        metadata.duration,
+        metadata.academic_session,
+        metadata.version,
+        metadata.practical_status,
+        now,
+        stableId,
+      )
+    }
+
+    let packageVersion = db.prepare(`
+      SELECT id, storage_key, file_size, sha256
+      FROM practical_package_versions
+      WHERE practical_id = ? AND sha256 = ?
+    `).get(stableId, hash)
+
+    if (!packageVersion) {
+      try {
+        packageStorage.save(share.storage_key, request.body)
+      } catch {
+        response.status(500).json({ error: 'The package could not be stored.' })
+        return
+      }
+      const packageVersionId = crypto.randomUUID()
+      db.prepare(`
+        INSERT INTO practical_package_versions (
+          id, practical_id, revision, sha256, storage_key, file_size, title, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        packageVersionId,
+        stableId,
+        metadata.version,
+        hash,
+        share.storage_key,
+        request.body.length,
+        metadata.title,
+        metadata.practical_status,
+        now,
+      )
+      packageVersion = { id: packageVersionId, storage_key: share.storage_key, file_size: request.body.length, sha256: hash }
+    } else if (packageStorage.exists(share.storage_key)) {
+      packageStorage.delete(share.storage_key)
     }
 
     db.prepare(`
       UPDATE shares
-      SET file_size = ?, sha256 = ?, stable_id = ?, title = ?, description = ?,
-          code = ?, department = ?, duration = ?, academic_session = ?,
-          version = ?, practical_status = ?
+      SET package_version_id = ?, storage_key = ?, file_size = ?, sha256 = ?, stable_id = ?,
+          title = ?, description = ?, code = ?, department = ?, duration = ?,
+          academic_session = ?, version = ?, practical_status = ?
       WHERE id = ?
     `).run(
-      request.body.length,
-      sha256(request.body),
-      metadata.stable_id,
+      packageVersion.id,
+      packageVersion.storage_key,
+      packageVersion.file_size,
+      packageVersion.sha256,
+      stableId,
       metadata.title,
       metadata.description,
       metadata.code,
@@ -349,13 +481,6 @@ sharesRouter.delete('/:id',
       SET status = 'revoked', revoked_at = ?
       WHERE id = ?
     `).run(now, share.id)
-
-    try {
-      packageStorage.delete(share.storage_key)
-    } catch {
-      response.status(500).json({ error: 'Share was revoked but the package file could not be deleted.' })
-      return
-    }
 
     response.json({ id: share.id, status: 'revoked', revokedAt: now })
   },

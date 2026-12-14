@@ -104,7 +104,7 @@ export default function Lecturer() {
 
   return (
     <main className="page-shell">
-      <header className="page-header"><div><span className="eyebrow">LECTURER WORKSPACE</span><h1>Coordinator Console</h1><p>Create, schedule and manage practical sessions.</p></div><button className="primary-button" onClick={() => setEditor(emptyDraft())}><Plus size={17} /> Create practical</button></header>
+      <header className="page-header"><div><span className="eyebrow">PRACTICAL WORKSPACE</span><h1>Create Practical</h1><p>Create, edit and publish practical sessions.</p></div><button className="primary-button" onClick={() => setEditor(emptyDraft())}><Plus size={17} /> Create practical</button></header>
       <div className="management-list">
           {practicals.map((practical) => (
             <article className="management-row" key={practical.id}>

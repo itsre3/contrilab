@@ -7,12 +7,13 @@ import {
   Microscope,
   Menu,
   X,
-  ShieldCheck,
+  Plus,
 } from 'lucide-react'
 
 const navigation = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'Practicals', icon: FlaskConical },
+  { label: 'Create Practical', icon: Plus },
   { label: 'My Contributions', icon: GitBranch },
   { label: 'Submissions', icon: FileText },
 ]
@@ -24,8 +25,6 @@ export default function Sidebar({
   onToggle,
   isOpen,
   onClose,
-  role,
-  onRoleChange,
 }) {
   return (
     <>
@@ -72,17 +71,12 @@ export default function Sidebar({
           ))}
         </nav>
 
-        <button className="role-switch" onClick={() => onRoleChange?.(role === 'student' ? 'lecturer' : 'student')}>
-          <ShieldCheck size={17} />
-          <span>{role === 'student' ? 'Lecturer mode' : 'Student mode'}</span>
-        </button>
-
         <div className="sidebar-footer">
           <div className="sidebar-status">
             <span className="status-dot" />
             <span>Workspace active</span>
           </div>
-          <p>ContriLab · Student workspace</p>
+          <p>ContriLab workspace</p>
         </div>
       </aside>
     </>

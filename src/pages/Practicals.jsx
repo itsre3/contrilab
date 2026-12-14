@@ -13,6 +13,7 @@ export default function Practicals({ onOpenWorkspace }) {
   const [isOnline, setIsOnline] = useState(navigator.onLine)
   const [downloading, setDownloading] = useState(new Set())
   const [downloadingAll, setDownloadingAll] = useState(false)
+  const [catalogueLoading, setCatalogueLoading] = useState(navigator.onLine)
   const [catalogueMessage, setCatalogueMessage] = useState('')
   const [selected, setSelected] = useState(null)
   const [startTarget, setStartTarget] = useState(null)
@@ -60,11 +61,14 @@ export default function Practicals({ onOpenWorkspace }) {
         })
         if (active) {
           setCatalogue(items)
-          setCatalogueMessage('')
+          setCatalogueMessage(items.length ? '' : 'The online practical catalogue is empty.')
         }
       })
       .catch(() => {
         if (active) setCatalogueMessage('Catalogue unavailable. Previously cached practicals will appear when available.')
+      })
+      .finally(() => {
+        if (active) setCatalogueLoading(false)
       })
     return () => { active = false }
   }, [isOnline])
@@ -93,16 +97,12 @@ export default function Practicals({ onOpenWorkspace }) {
     return matchesQuery && matchesDepartment
   })
 
-  async function toggleDownload(practical) {
-    if (downloadedIds.has(practical.id)) {
-      await deleteOne('downloads', practical.id)
-      setDownloads((items) => items.filter((item) => item.id !== practical.id))
-      return
-    }
-    if (!isOnline || !practical.shareId) throw new Error('This practical is not available to download right now.')
+  async function downloadPractical(practical) {
+    if (downloadedIds.has(practical.id)) return
+    if (!isOnline) throw new Error('This practical is not available to download while offline.')
     setDownloading((items) => new Set(items).add(practical.id))
     try {
-      const response = await fetch(`/api/shares/${encodeURIComponent(practical.shareId)}/download`)
+      const response = await fetch(`/api/shares/package/${encodeURIComponent(practical.id)}/download`)
       if (!response.ok) throw new Error('The practical package could not be downloaded.')
       const packageData = validateClabPackage(await response.json())
       if (packageData.experiment.stableId !== practical.id) throw new Error('The downloaded package does not match this catalogue entry.')
@@ -124,13 +124,19 @@ export default function Practicals({ onOpenWorkspace }) {
     }
   }
 
+  async function removeDownload(practical) {
+    await deleteOne('downloads', practical.id)
+    setDownloads((items) => items.filter((item) => item.id !== practical.id))
+    setCatalogueMessage(`${practical.title} removed from offline downloads.`)
+  }
+
   async function downloadAll() {
     const remaining = catalogue.filter((item) => !downloadedIds.has(item.id))
     setDownloadingAll(true)
     const failures = []
     for (const item of remaining) {
       try {
-        await toggleDownload(item)
+        await downloadPractical(item)
       } catch {
         failures.push(item.title)
       }
@@ -239,7 +245,8 @@ export default function Practicals({ onOpenWorkspace }) {
       </header>
 
       {importMessage && <div className="inline-notice"><Check size={15} /><span>{importMessage}</span><button onClick={() => setImportMessage('')}>Dismiss</button></div>}
-      {catalogueMessage && <div className="inline-notice"><CloudOff size={15} /><span>{catalogueMessage}</span><button onClick={() => setCatalogueMessage('')}>Dismiss</button></div>}
+      {catalogueMessage && <div className="inline-notice"><Cloud size={15} /><span>{catalogueMessage}</span><button onClick={() => setCatalogueMessage('')}>Dismiss</button></div>}
+      {catalogueLoading && <div className="inline-notice"><Cloud size={15} /><span>Loading online catalogue...</span></div>}
       {!isOnline && <div className="inline-notice"><CloudOff size={15} /><span>Offline. Cached catalogue details are shown; only downloaded practicals can be opened.</span></div>}
 
       <div className="segmented" role="tablist">
@@ -286,7 +293,9 @@ export default function Practicals({ onOpenWorkspace }) {
                 {item.isCatalog && <button
                   className={downloadedIds.has(item.id) ? 'icon-text-button' : 'icon-text-button accent'}
                   disabled={!downloadedIds.has(item.id) && (!isOnline || downloading.has(item.id))}
-                  onClick={() => toggleDownload(item).catch((error) => setCatalogueMessage(error.message))}
+                  onClick={() => downloadedIds.has(item.id)
+                    ? setCatalogueMessage(`${item.title} is already downloaded.`)
+                    : downloadPractical(item).then(() => setCatalogueMessage(`${item.title} downloaded for offline use.`)).catch((error) => setCatalogueMessage(error.message))}
                 >
                   {downloadedIds.has(item.id) ? <Check size={16} /> : <Download size={16} />}
                   {downloadedIds.has(item.id) ? 'Downloaded' : downloading.has(item.id) ? 'Downloading…' : 'Download'}
@@ -296,7 +305,7 @@ export default function Practicals({ onOpenWorkspace }) {
           ))}
         </div>
       ) : (
-        <div className="empty-state"><Download size={28} /><h2>{tab === 'downloaded' ? 'No downloads yet' : 'No practicals available'}</h2><p>{tab === 'downloaded' ? 'Choose a practical from the catalogue to keep it available offline.' : 'Published practicals from the online catalogue will appear here.'}</p></div>
+        <div className="empty-state"><Download size={28} /><h2>{tab === 'downloaded' ? 'No downloads yet' : catalogueLoading ? 'Loading practicals' : 'No practicals available'}</h2><p>{tab === 'downloaded' ? 'Choose a practical from the catalogue to keep it available offline.' : catalogueLoading ? 'Fetching catalogue metadata from the server.' : 'Published practicals from the online catalogue will appear here.'}</p></div>
       )}
 
       {selected && (
@@ -309,7 +318,7 @@ export default function Practicals({ onOpenWorkspace }) {
             </div>
             {selected.safety?.length > 0 && <div className="safety-note"><strong>Safety</strong>{selected.safety.map((text) => <p key={text}>{text}</p>)}</div>}
             <div className="modal-actions">
-              {selected.isCatalog && <button className="secondary-button" disabled={!downloadedIds.has(selected.id) && (!isOnline || downloading.has(selected.id))} onClick={() => toggleDownload(selected).catch((error) => setCatalogueMessage(error.message))}>{downloadedIds.has(selected.id) ? 'Remove offline copy' : 'Download offline'}</button>}
+              {selected.isCatalog && <button className="secondary-button" disabled={!downloadedIds.has(selected.id) && (!isOnline || downloading.has(selected.id))} onClick={() => downloadedIds.has(selected.id) ? removeDownload(selected) : downloadPractical(selected).then(() => setCatalogueMessage(`${selected.title} downloaded for offline use.`)).catch((error) => setCatalogueMessage(error.message))}>{downloadedIds.has(selected.id) ? 'Remove offline copy' : 'Download offline'}</button>}
               <button className="primary-button" disabled={selected.isCatalog && !downloadedIds.has(selected.id)} onClick={() => setStartTarget(selected)}>Start practical <ArrowRight size={16} /></button>
             </div>
             {selected.isCatalog && !downloadedIds.has(selected.id) && <p className="form-hint">Download this practical before starting an offline session.</p>}

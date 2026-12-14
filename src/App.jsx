@@ -15,7 +15,6 @@ export default function App() {
   const [activePage, setActivePage] = useState('Dashboard')
   const [expanded, setExpanded] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [role, setRole] = useState('student')
   const [workspace, setWorkspace] = useState(null)
   const landingMatch = window.location.pathname.match(/^\/practical\/([^/]+)$/)
   const [landingShareId, setLandingShareId] = useState(landingMatch?.[1] || null)
@@ -84,11 +83,6 @@ export default function App() {
         onToggle={() => setExpanded(value => !value)}
         isOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
-        role={role}
-        onRoleChange={(nextRole) => {
-          setRole(nextRole)
-          setActivePage(nextRole === 'lecturer' ? 'Lecturer' : 'Dashboard')
-        }}
       />
 
       <div className="main-content">
@@ -125,7 +119,7 @@ export default function App() {
           <Contributions onOpenRecord={openRecord} />
         ) : activePage === 'Submissions' ? (
           <Submissions onOpenRecord={openRecord} />
-        ) : activePage === 'Lecturer' ? (
+        ) : activePage === 'Create Practical' ? (
           <Lecturer />
         ) : (
           <main className="placeholder-page"><span className="eyebrow">CONTRILAB WORKSPACE</span><h1>{activePage}</h1></main>
