@@ -155,3 +155,11 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# python environment
+__pycache__/
+.venv/
+
+# Local package files
+server/storage/packages/*
+!server/storage/packages/.gitkeep

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Plus, Copy, Edit3, Send, Share2, X, Check, Trash2 } from 'lucide-react'
+import { Plus, Copy, Edit3, Send, Share2, Cloud, X, Check, Trash2 } from 'lucide-react'
 import { getAll, putOne, deleteOne } from '../data/storage'
 import { samplePracticals } from '../data/sampleData'
 import { createClabPackage, shareClabPackage } from '../utils/clabPackage'
+import CloudShareDialog from '../components/CloudShareDialog'
 
 const emptyDraft = () => ({
   id: `practical-${Date.now()}`,
@@ -29,6 +30,7 @@ const emptyDraft = () => ({
 export default function Lecturer() {
   const [practicals, setPracticals] = useState(samplePracticals)
   const [editor, setEditor] = useState(null)
+  const [cloudPractical, setCloudPractical] = useState(null)
   useEffect(() => { getAll('practicals').then((items) => { if (items.length) setPracticals(items) }) }, [])
 
   async function save(practical) {
@@ -109,11 +111,12 @@ export default function Lecturer() {
             <article className="management-row" key={practical.id}>
               <div className="management-icon">{practical.status === 'published' ? <Check size={18} /> : <Edit3 size={18} />}</div>
               <div className="management-main"><div><span className="course-code">{practical.code || 'NO CODE'}</span><span className={`state-pill ${practical.status}`}>{practical.status}</span></div><h2>{practical.title || 'Untitled practical'}</h2><p>{practical.department || 'No department'} · v{practical.version}</p></div>
-              <div className="management-actions"><button className="icon-button" title="Share prepared experiment" onClick={() => sharePractical(practical)}><Share2 size={16} /></button><button className="icon-button" title="Duplicate" onClick={() => duplicate(practical)}><Copy size={16} /></button><button className="secondary-button" onClick={() => edit(practical)}><Edit3 size={15} /> {practical.status === 'published' ? 'Create new version' : 'Edit draft'}</button>{practical.status !== 'published' && <button className="primary-button" onClick={() => publish(practical)}><Send size={15} /> Publish</button>}<button className="icon-button danger-button" title="Delete practical" onClick={() => deletePractical(practical)}><Trash2 size={16} /></button></div>
+              <div className="management-actions"><button className="icon-button" title="Share prepared experiment offline" onClick={() => sharePractical(practical)}><Share2 size={16} /></button><button className="icon-button" title="Create cloud share" onClick={() => setCloudPractical(practical)}><Cloud size={16} /></button><button className="icon-button" title="Duplicate" onClick={() => duplicate(practical)}><Copy size={16} /></button><button className="secondary-button" onClick={() => edit(practical)}><Edit3 size={15} /> {practical.status === 'published' ? 'Create new version' : 'Edit draft'}</button>{practical.status !== 'published' && <button className="primary-button" onClick={() => publish(practical)}><Send size={15} /> Publish</button>}<button className="icon-button danger-button" title="Delete practical" onClick={() => deletePractical(practical)}><Trash2 size={16} /></button></div>
             </article>
           ))}
       </div>
       {editor && <PracticalEditor practical={editor} onChange={setEditor} onCancel={() => setEditor(null)} onSave={() => save(editor)} />}
+      {cloudPractical && <CloudShareDialog practical={cloudPractical} onClose={() => setCloudPractical(null)} />}
     </main>
   )
 }

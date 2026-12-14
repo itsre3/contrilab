@@ -2198,3 +2198,65 @@ select {
     grid-template-columns: 1fr;
   }
 }
+
+.cloud-share-modal {
+  width: min(560px, 100%);
+}
+
+.cloud-share-result {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.cloud-share-result > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--yellow-light);
+  font-size: 11px;
+}
+
+.cloud-share-result input {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #151613;
+  color: var(--text);
+  padding: 8px 10px;
+  font-size: 10px;
+}
+
+.share-landing {
+  min-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+  padding-top: 20px;
+}
+
+.share-landing > .back-button {
+  width: fit-content;
+}
+
+.cloud-landing-card {
+  max-width: 720px;
+  margin: 10vh auto 0;
+  width: 100%;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.cloud-landing-card h1 {
+  margin: 8px 0 6px;
+  font-size: 24px;
+}
+
+.cloud-landing-card > p {
+  color: var(--muted);
+  font-size: 11px;
+}

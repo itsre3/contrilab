@@ -11,6 +11,7 @@ import Lecturer from './pages/Lecturer'
 import { initializeLocalData } from './data/storage'
 import { samplePracticals, sampleRecords } from './data/sampleData'
 import { useEffect } from 'react'
+import ShareLanding from './components/ShareLanding'
 
 export default function App() {
   const [activePage, setActivePage] = useState('Dashboard')
@@ -18,6 +19,8 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [role, setRole] = useState('student')
   const [workspace, setWorkspace] = useState(null)
+  const landingMatch = window.location.pathname.match(/^\/practical\/([^/]+)$/)
+  const [landingShareId, setLandingShareId] = useState(landingMatch?.[1] || null)
 
   useEffect(() => {
     async function seed() {
@@ -38,6 +41,19 @@ export default function App() {
 
   function openRecord(record) {
     setWorkspace({ practical: null, recordId: record.id, sessionConfig: null })
+  }
+
+  function closeShareLanding() {
+    setLandingShareId(null)
+    window.history.replaceState({}, '', '/')
+  }
+
+  function importSharedPackage(file) {
+    closeShareLanding()
+    setActivePage('Practicals')
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('contrilab:clab-file', { detail: file }))
+    }, 150)
   }
 
   return (
@@ -74,7 +90,13 @@ export default function App() {
           </div>
         </header>
 
-        {workspace ? (
+        {landingShareId ? (
+          <ShareLanding
+            shareId={landingShareId}
+            onImportPackage={importSharedPackage}
+            onClose={closeShareLanding}
+          />
+        ) : workspace ? (
           <Workspace practical={workspace.practical} sessionConfig={workspace.sessionConfig} recordId={workspace.recordId} onBack={() => setWorkspace(null)} />
         ) : activePage === 'Dashboard' ? (
           <Dashboard onNavigate={navigate} />

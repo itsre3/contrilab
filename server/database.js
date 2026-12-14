@@ -1,0 +1,39 @@
+import Database from 'better-sqlite3'
+import { config } from './config.js'
+
+export const db = new Database(config.databasePath)
+
+db.pragma('foreign_keys = ON')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS installations (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT,
+    revoked_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS shares (
+    id TEXT PRIMARY KEY,
+    installation_id TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    storage_key TEXT NOT NULL UNIQUE,
+    file_size INTEGER,
+    sha256 TEXT,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'revoked')),
+    created_at TEXT NOT NULL,
+    confirmed_at TEXT,
+    revoked_at TEXT,
+    FOREIGN KEY (installation_id) REFERENCES installations(id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_installations_token_hash
+    ON installations(token_hash);
+  CREATE INDEX IF NOT EXISTS idx_shares_installation_id
+    ON shares(installation_id);
+  CREATE INDEX IF NOT EXISTS idx_shares_status
+    ON shares(status);
+  CREATE INDEX IF NOT EXISTS idx_shares_created_at
+    ON shares(created_at);
+`)

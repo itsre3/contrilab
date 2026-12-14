@@ -3,12 +3,14 @@ import { ArrowLeft, Check, Clock3, Download, Image, Save, Send, Share2, Trash2, 
 import { getOne, putOne } from '../data/storage'
 import { calculateColumn, createTableRows, exportTableCsv } from '../utils/dataTables'
 import { createClabPackage, shareClabPackage } from '../utils/clabPackage'
+import CloudShareDialog from '../components/CloudShareDialog'
 
 export default function Workspace({ practical, sessionConfig, recordId, onBack }) {
   const [record, setRecord] = useState(null)
   const [workspacePractical, setWorkspacePractical] = useState(practical)
   const [saved, setSaved] = useState(false)
   const [showSummary, setShowSummary] = useState(false)
+  const [showCloudShare, setShowCloudShare] = useState(false)
 
   useEffect(() => {
     let mounted = true
@@ -110,11 +112,19 @@ export default function Workspace({ practical, sessionConfig, recordId, onBack }
           <span className={`state-pill ${record.status}`}>{record.status === 'pending-sync' ? 'Waiting to sync' : record.status === 'draft' ? 'Saved locally' : 'Submitted'}</span>
           <button className="secondary-button" onClick={saveProgress}><Save size={16} /> Save</button>
           <button className="secondary-button" onClick={shareExperiment}><Share2 size={16} /> Share .clab</button>
+          <button className="secondary-button" onClick={() => setShowCloudShare(true)}><Share2 size={16} /> Cloud share</button>
           <button className="primary-button" onClick={() => setShowSummary(true)}><Send size={16} /> Review & submit</button>
         </div>
       </header>
 
       {saved && <div className="toast"><Check size={15} /> Saved locally</div>}
+      {showCloudShare && (
+        <CloudShareDialog
+          practical={workspacePractical}
+          workingRecord={record}
+          onClose={() => setShowCloudShare(false)}
+        />
+      )}
       {showSummary && (
         <FinalReview
           practical={workspacePractical}
