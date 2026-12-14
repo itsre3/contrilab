@@ -19,6 +19,15 @@ db.exec(`
     installation_id TEXT NOT NULL,
     filename TEXT NOT NULL,
     storage_key TEXT NOT NULL UNIQUE,
+    stable_id TEXT,
+    title TEXT,
+    description TEXT,
+    code TEXT,
+    department TEXT,
+    duration TEXT,
+    academic_session TEXT,
+    version INTEGER,
+    practical_status TEXT,
     file_size INTEGER,
     sha256 TEXT,
     status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'revoked')),
@@ -37,3 +46,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_shares_created_at
     ON shares(created_at);
 `)
+
+const existingShareColumns = new Set(db.pragma('table_info(shares)').map((column) => column.name))
+const catalogueColumns = [
+  ['stable_id', 'TEXT'],
+  ['title', 'TEXT'],
+  ['description', 'TEXT'],
+  ['code', 'TEXT'],
+  ['department', 'TEXT'],
+  ['duration', 'TEXT'],
+  ['academic_session', 'TEXT'],
+  ['version', 'INTEGER'],
+  ['practical_status', 'TEXT'],
+]
+
+for (const [name, type] of catalogueColumns) {
+  if (!existingShareColumns.has(name)) db.exec(`ALTER TABLE shares ADD COLUMN ${name} ${type}`)
+}

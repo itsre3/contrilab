@@ -776,6 +776,7 @@ button {
 
 .page-header h1 { font-size: 31px; letter-spacing: -1.2px; margin: 9px 0 6px; }
 .page-header p { color: var(--muted); font-size: 13px; }
+.practicals-header-actions { display: flex; align-items: center; gap: 8px; }
 
 .role-switch {
   width: calc(100% - 20px);
@@ -1166,6 +1167,7 @@ button {
   .page-header { align-items: flex-start; }
   .page-header h1 { font-size: 26px; }
   .page-header .primary-button { margin-top: 24px; }
+  .practicals-header-actions { flex-wrap: wrap; justify-content: flex-end; }
   .toolbar { flex-direction: column; }
   .search-field, .select-field { width: 100%; max-width: none; }
   .library-grid { grid-template-columns: 1fr; }

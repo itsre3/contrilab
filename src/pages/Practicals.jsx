@@ -1,26 +1,73 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Search, SlidersHorizontal, Users, X, Check, ArrowRight, Upload } from 'lucide-react'
+import { Download, Search, SlidersHorizontal, Users, X, Check, ArrowRight, Upload, Cloud, CloudOff } from 'lucide-react'
 import { getAll, getOne, putOne, deleteOne } from '../data/storage'
-import { samplePracticals } from '../data/sampleData'
-import { readClabFile } from '../utils/clabPackage'
+import { readClabFile, validateClabPackage } from '../utils/clabPackage'
 
 export default function Practicals({ onOpenWorkspace }) {
   const [tab, setTab] = useState('available')
   const [query, setQuery] = useState('')
   const [department, setDepartment] = useState('All')
   const [downloads, setDownloads] = useState([])
-  const [practicals, setPracticals] = useState(samplePracticals)
+  const [practicals, setPracticals] = useState([])
+  const [catalogue, setCatalogue] = useState([])
+  const [isOnline, setIsOnline] = useState(navigator.onLine)
+  const [downloading, setDownloading] = useState(new Set())
+  const [downloadingAll, setDownloadingAll] = useState(false)
+  const [catalogueMessage, setCatalogueMessage] = useState('')
   const [selected, setSelected] = useState(null)
   const [startTarget, setStartTarget] = useState(null)
   const [importConflict, setImportConflict] = useState(null)
   const [importMessage, setImportMessage] = useState('')
 
   useEffect(() => {
-    Promise.all([getAll('practicals'), getAll('downloads')]).then(([stored, downloaded]) => {
-      if (stored.length) setPracticals(stored)
+    let active = true
+    async function loadLocalData() {
+      const [stored, downloaded, cached] = await Promise.all([
+        getAll('practicals'),
+        getAll('downloads'),
+        getOne('settings', 'practical-catalogue'),
+      ])
+      if (!active) return
+      setPracticals(stored)
       setDownloads(downloaded)
-    })
+      setCatalogue(cached?.practicals || [])
+    }
+    loadLocalData()
+    const handleOnline = () => setIsOnline(true)
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      active = false
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
   }, [])
+
+  useEffect(() => {
+    if (!isOnline) return
+    let active = true
+    fetch('/api/shares/catalogue')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('The online catalogue is unavailable.')
+        return response.json()
+      })
+      .then(async ({ practicals: items = [] }) => {
+        await putOne('settings', {
+          id: 'practical-catalogue',
+          practicals: items,
+          fetchedAt: new Date().toISOString(),
+        })
+        if (active) {
+          setCatalogue(items)
+          setCatalogueMessage('')
+        }
+      })
+      .catch(() => {
+        if (active) setCatalogueMessage('Catalogue unavailable. Previously cached practicals will appear when available.')
+      })
+    return () => { active = false }
+  }, [isOnline])
 
   useEffect(() => {
     const listener = (event) => importPackageFile(event.detail)
@@ -29,12 +76,21 @@ export default function Practicals({ onOpenWorkspace }) {
   })
 
   const downloadedIds = useMemo(() => new Set(downloads.map((item) => item.id)), [downloads])
-  const published = practicals.filter((item) => item.status === 'published')
+  const catalogueIds = useMemo(() => new Set(catalogue.map((item) => item.id)), [catalogue])
+  const availableItems = [
+    ...catalogue.map((item) => ({ ...item, isCatalog: true })),
+    ...practicals.filter((item) => item.status === 'published' && !catalogueIds.has(item.id)),
+  ]
+  const downloadedItems = downloads.map((download) => {
+    const content = download.content?.experiment?.prepared || download.content || {}
+    const metadata = catalogue.find((item) => item.id === download.id)
+    return { ...content, ...metadata, id: download.id, isCatalog: Boolean(metadata), download }
+  })
+  const published = tab === 'available' ? availableItems : downloadedItems
   const visible = published.filter((item) => {
-    const matchesQuery = `${item.title} ${item.code}`.toLowerCase().includes(query.toLowerCase())
+    const matchesQuery = `${item.title || ''} ${item.code || ''} ${item.description || ''}`.toLowerCase().includes(query.toLowerCase())
     const matchesDepartment = department === 'All' || item.department === department
-    const matchesTab = tab === 'available' || downloadedIds.has(item.id)
-    return matchesQuery && matchesDepartment && matchesTab
+    return matchesQuery && matchesDepartment
   })
 
   async function toggleDownload(practical) {
@@ -43,9 +99,52 @@ export default function Practicals({ onOpenWorkspace }) {
       setDownloads((items) => items.filter((item) => item.id !== practical.id))
       return
     }
-    const packageData = { id: practical.id, downloadedAt: new Date().toISOString(), content: practical }
-    await putOne('downloads', packageData)
-    setDownloads((items) => [...items, packageData])
+    if (!isOnline || !practical.shareId) throw new Error('This practical is not available to download right now.')
+    setDownloading((items) => new Set(items).add(practical.id))
+    try {
+      const response = await fetch(`/api/shares/${encodeURIComponent(practical.shareId)}/download`)
+      if (!response.ok) throw new Error('The practical package could not be downloaded.')
+      const packageData = validateClabPackage(await response.json())
+      if (packageData.experiment.stableId !== practical.id) throw new Error('The downloaded package does not match this catalogue entry.')
+      const entry = {
+        id: practical.id,
+        shareId: practical.shareId,
+        filename: practical.filename,
+        downloadedAt: new Date().toISOString(),
+        content: packageData,
+      }
+      await putOne('downloads', entry)
+      setDownloads((items) => [...items.filter((item) => item.id !== entry.id), entry])
+    } finally {
+      setDownloading((items) => {
+        const next = new Set(items)
+        next.delete(practical.id)
+        return next
+      })
+    }
+  }
+
+  async function downloadAll() {
+    const remaining = catalogue.filter((item) => !downloadedIds.has(item.id))
+    setDownloadingAll(true)
+    const failures = []
+    for (const item of remaining) {
+      try {
+        await toggleDownload(item)
+      } catch {
+        failures.push(item.title)
+      }
+    }
+    setDownloadingAll(false)
+    setCatalogueMessage(failures.length
+      ? `Could not download: ${failures.join(', ')}`
+      : remaining.length ? 'All available practicals are downloaded for offline use.' : 'All catalogue practicals are already downloaded.')
+  }
+
+  function showDetails(item) {
+    const downloaded = downloads.find((entry) => entry.id === item.id)
+    const content = downloaded?.content?.experiment?.prepared || downloaded?.content
+    setSelected(content ? { ...item, ...content, shareId: item.shareId, isCatalog: item.isCatalog } : item)
   }
 
   async function importPackageFile(file) {
@@ -127,14 +226,21 @@ export default function Practicals({ onOpenWorkspace }) {
           <h1>Practicals</h1>
           <p>Browse, download and continue laboratory work.</p>
         </div>
-        <label className="secondary-button import-package-button">
-          <Upload size={16} />
-          Import .clab
-          <input type="file" accept="*/*" onChange={importPackage} />
-        </label>
+        <div className="practicals-header-actions">
+          <button className="secondary-button" disabled={!isOnline || downloadingAll || !catalogue.length} onClick={downloadAll}>
+            <Download size={16} /> {downloadingAll ? 'Downloading…' : 'Download all'}
+          </button>
+          <label className="secondary-button import-package-button">
+            <Upload size={16} />
+            Import .clab
+            <input type="file" accept="*/*" onChange={importPackage} />
+          </label>
+        </div>
       </header>
 
       {importMessage && <div className="inline-notice"><Check size={15} /><span>{importMessage}</span><button onClick={() => setImportMessage('')}>Dismiss</button></div>}
+      {catalogueMessage && <div className="inline-notice"><CloudOff size={15} /><span>{catalogueMessage}</span><button onClick={() => setCatalogueMessage('')}>Dismiss</button></div>}
+      {!isOnline && <div className="inline-notice"><CloudOff size={15} /><span>Offline. Cached catalogue details are shown; only downloaded practicals can be opened.</span></div>}
 
       <div className="segmented" role="tablist">
         <button className={tab === 'available' ? 'active' : ''} onClick={() => setTab('available')}>Available</button>
@@ -150,7 +256,7 @@ export default function Practicals({ onOpenWorkspace }) {
           <SlidersHorizontal size={15} />
           <select value={department} onChange={(event) => setDepartment(event.target.value)}>
             <option>All</option>
-            {[...new Set(published.map((item) => item.department))].map((course) => <option key={course}>{course}</option>)}
+            {[...new Set(published.map((item) => item.department).filter(Boolean))].map((course) => <option key={course}>{course}</option>)}
           </select>
         </label>
       </div>
@@ -160,29 +266,37 @@ export default function Practicals({ onOpenWorkspace }) {
           {visible.map((item) => (
             <article className="library-card" key={item.id}>
               <div className="library-card-top">
-                <span className="course-code">{item.code}</span>
-                {downloadedIds.has(item.id) && <span className="offline-badge"><Check size={12} /> Offline</span>}
+                <span className="course-code">{item.code || item.department || 'PRACTICAL'}</span>
+                {downloadedIds.has(item.id)
+                  ? <span className="offline-badge"><Check size={12} /> Offline</span>
+                  : item.isCatalog
+                    ? <span className="offline-badge"><Cloud size={12} /> Online only</span>
+                    : <span className="offline-badge"><Check size={12} /> Local</span>}
               </div>
               <h2>{item.title}</h2>
-              <p>{item.description}</p>
+              <p>{item.description || 'No description available.'}</p>
               <div className="library-meta">
-                <span>{item.department}</span>
-                <span>{item.duration}</span>
+                {item.department && <span>{item.department}</span>}
+                {item.duration && <span>{item.duration}</span>}
                 {item.academicSession && <span>{item.academicSession}</span>}
-                <span>v{item.version}</span>
+                {item.version && <span>v{item.version}</span>}
               </div>
               <div className="library-actions">
-                <button className="secondary-button" onClick={() => setSelected(item)}>View details</button>
-                <button className={downloadedIds.has(item.id) ? 'icon-text-button' : 'icon-text-button accent'} onClick={() => toggleDownload(item)}>
+                <button className="secondary-button" onClick={() => showDetails(item)}>View details</button>
+                {item.isCatalog && <button
+                  className={downloadedIds.has(item.id) ? 'icon-text-button' : 'icon-text-button accent'}
+                  disabled={!downloadedIds.has(item.id) && (!isOnline || downloading.has(item.id))}
+                  onClick={() => toggleDownload(item).catch((error) => setCatalogueMessage(error.message))}
+                >
                   {downloadedIds.has(item.id) ? <Check size={16} /> : <Download size={16} />}
-                  {downloadedIds.has(item.id) ? 'Downloaded' : 'Download'}
-                </button>
+                  {downloadedIds.has(item.id) ? 'Downloaded' : downloading.has(item.id) ? 'Downloading…' : 'Download'}
+                </button>}
               </div>
             </article>
           ))}
         </div>
       ) : (
-        <div className="empty-state"><Download size={28} /><h2>No practicals here</h2><p>Download a practical to keep it available offline.</p></div>
+        <div className="empty-state"><Download size={28} /><h2>{tab === 'downloaded' ? 'No downloads yet' : 'No practicals available'}</h2><p>{tab === 'downloaded' ? 'Choose a practical from the catalogue to keep it available offline.' : 'Published practicals from the online catalogue will appear here.'}</p></div>
       )}
 
       {selected && (
@@ -190,15 +304,15 @@ export default function Practicals({ onOpenWorkspace }) {
           <section className="modal detail-modal" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-header"><div><span className="course-code">{selected.code}</span><h2>{selected.title}</h2></div><button className="icon-button" onClick={() => setSelected(null)}><X size={18} /></button></div>
             <div className="detail-columns">
-              <div><h3>Objectives</h3><ul>{selected.objectives.map((text) => <li key={text}>{text}</li>)}</ul></div>
-              <div><h3>Equipment & resources</h3><ul>{selected.resources.map((text) => <li key={text}>{text}</li>)}</ul></div>
+              <div><h3>Objectives</h3>{selected.objectives?.length ? <ul>{selected.objectives.map((text) => <li key={text}>{text}</li>)}</ul> : <p>No objectives available.</p>}</div>
+              <div><h3>Equipment & resources</h3>{selected.resources?.length ? <ul>{selected.resources.map((text) => <li key={text}>{text}</li>)}</ul> : <p>No resources available.</p>}</div>
             </div>
-            <div className="safety-note"><strong>Safety</strong>{selected.safety.map((text) => <p key={text}>{text}</p>)}</div>
+            {selected.safety?.length > 0 && <div className="safety-note"><strong>Safety</strong>{selected.safety.map((text) => <p key={text}>{text}</p>)}</div>}
             <div className="modal-actions">
-              <button className="secondary-button" onClick={() => toggleDownload(selected)}>{downloadedIds.has(selected.id) ? 'Remove offline copy' : 'Download offline'}</button>
-              <button className="primary-button" disabled={!downloadedIds.has(selected.id)} onClick={() => setStartTarget(selected)}>Start practical <ArrowRight size={16} /></button>
+              {selected.isCatalog && <button className="secondary-button" disabled={!downloadedIds.has(selected.id) && (!isOnline || downloading.has(selected.id))} onClick={() => toggleDownload(selected).catch((error) => setCatalogueMessage(error.message))}>{downloadedIds.has(selected.id) ? 'Remove offline copy' : 'Download offline'}</button>}
+              <button className="primary-button" disabled={selected.isCatalog && !downloadedIds.has(selected.id)} onClick={() => setStartTarget(selected)}>Start practical <ArrowRight size={16} /></button>
             </div>
-            {!downloadedIds.has(selected.id) && <p className="form-hint">Download this practical before starting an offline session.</p>}
+            {selected.isCatalog && !downloadedIds.has(selected.id) && <p className="form-hint">Download this practical before starting an offline session.</p>}
           </section>
         </div>
       )}

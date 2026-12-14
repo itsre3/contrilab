@@ -9,9 +9,64 @@ import { validateClabPackage } from '../../src/utils/clabPackage.js'
 
 export const sharesRouter = Router()
 
+const bundledDemoIds = new Set(['phy-ohms-law', 'chm-acid-base', 'mcb-gram-staining'])
+
 function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex')
 }
+
+function catalogueMetadata(packageData) {
+  const practical = packageData.experiment.prepared
+  return {
+    stable_id: packageData.experiment.stableId,
+    title: practical.title || '',
+    description: practical.description || '',
+    code: practical.code || '',
+    department: practical.department || '',
+    duration: practical.duration || '',
+    academic_session: practical.academicSession || '',
+    version: Number(packageData.experiment.revision?.number || practical.version || 1),
+    practical_status: packageData.experiment.revision?.status || practical.status || 'draft',
+  }
+}
+
+function backfillCatalogueMetadata() {
+  const candidates = db.prepare(`
+    SELECT id, storage_key
+    FROM shares
+    WHERE stable_id IS NULL
+  `).all()
+  const updateMetadata = db.prepare(`
+    UPDATE shares
+    SET stable_id = ?, title = ?, description = ?, code = ?, department = ?,
+        duration = ?, academic_session = ?, version = ?, practical_status = ?
+    WHERE id = ?
+  `)
+
+  for (const share of candidates) {
+    try {
+      const packageData = JSON.parse(packageStorage.retrieve(share.storage_key).toString('utf8'))
+      validateClabPackage(packageData)
+      const metadata = catalogueMetadata(packageData)
+      updateMetadata.run(
+        metadata.stable_id,
+        metadata.title,
+        metadata.description,
+        metadata.code,
+        metadata.department,
+        metadata.duration,
+        metadata.academic_session,
+        metadata.version,
+        metadata.practical_status,
+        share.id,
+      )
+    } catch {
+      continue
+    }
+  }
+}
+
+backfillCatalogueMetadata()
 
 function publicShare(row) {
   return {
@@ -56,6 +111,40 @@ sharesRouter.post('/', express.json({ limit: '25kb' }), authenticateInstallation
   })
 })
 
+sharesRouter.get('/catalogue', (_request, response) => {
+  const rows = db.prepare(`
+    SELECT id, stable_id, filename, title, description, code, department,
+           duration, academic_session, version, file_size, confirmed_at
+    FROM shares
+    WHERE status = 'confirmed'
+      AND revoked_at IS NULL
+      AND practical_status = 'published'
+      AND stable_id IS NOT NULL
+      AND title != ''
+    ORDER BY confirmed_at DESC
+  `).all()
+  const seen = new Set()
+  const practicals = rows.flatMap((row) => {
+    if (bundledDemoIds.has(row.stable_id) || seen.has(row.stable_id)) return []
+    seen.add(row.stable_id)
+    return [{
+      id: row.stable_id,
+      shareId: row.id,
+      filename: row.filename,
+      title: row.title,
+      description: row.description,
+      code: row.code,
+      department: row.department,
+      duration: row.duration,
+      academicSession: row.academic_session,
+      version: row.version,
+      fileSize: row.file_size,
+      confirmedAt: row.confirmed_at,
+    }]
+  })
+  response.json({ practicals })
+})
+
 sharesRouter.post('/:id/upload',
   express.raw({
     type: () => true,
@@ -80,6 +169,7 @@ sharesRouter.post('/:id/upload',
       response.status(400).json({ error: error.message || 'Invalid .clab package.' })
       return
     }
+    const metadata = catalogueMetadata(packageData)
 
     const share = db.prepare(`
       SELECT id, installation_id, storage_key, status
@@ -109,9 +199,24 @@ sharesRouter.post('/:id/upload',
 
     db.prepare(`
       UPDATE shares
-      SET file_size = ?, sha256 = ?
+      SET file_size = ?, sha256 = ?, stable_id = ?, title = ?, description = ?,
+          code = ?, department = ?, duration = ?, academic_session = ?,
+          version = ?, practical_status = ?
       WHERE id = ?
-    `).run(request.body.length, sha256(request.body), request.params.id)
+    `).run(
+      request.body.length,
+      sha256(request.body),
+      metadata.stable_id,
+      metadata.title,
+      metadata.description,
+      metadata.code,
+      metadata.department,
+      metadata.duration,
+      metadata.academic_session,
+      metadata.version,
+      metadata.practical_status,
+      request.params.id,
+    )
 
     response.json({
       id: share.id,

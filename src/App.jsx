@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Menu, Microscope } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import Dashboard from './pages/Dashboard'
@@ -8,9 +8,7 @@ import Workspace from './pages/Workspace'
 import Contributions from './pages/Contributions'
 import Submissions from './pages/Submissions'
 import Lecturer from './pages/Lecturer'
-import { initializeLocalData } from './data/storage'
-import { samplePracticals, sampleRecords } from './data/sampleData'
-import { useEffect } from 'react'
+import { putOne } from './data/storage'
 import ShareLanding from './components/ShareLanding'
 
 export default function App() {
@@ -23,10 +21,31 @@ export default function App() {
   const [landingShareId, setLandingShareId] = useState(landingMatch?.[1] || null)
 
   useEffect(() => {
-    async function seed() {
-      await initializeLocalData(samplePracticals, sampleRecords)
+    let active = true
+    async function refreshCatalogue() {
+      if (!navigator.onLine) return
+      try {
+        const response = await fetch('/api/shares/catalogue')
+        if (!response.ok) return
+        const { practicals = [] } = await response.json()
+        if (active) {
+          await putOne('settings', {
+            id: 'practical-catalogue',
+            practicals,
+            fetchedAt: new Date().toISOString(),
+          })
+        }
+      } catch {
+        return
+      }
     }
-    seed()
+    const handleOnline = () => refreshCatalogue()
+    refreshCatalogue()
+    window.addEventListener('online', handleOnline)
+    return () => {
+      active = false
+      window.removeEventListener('online', handleOnline)
+    }
   }, [])
 
   const navigate = (page) => {

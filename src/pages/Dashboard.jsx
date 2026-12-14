@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   FlaskConical,
   GitBranch,
@@ -6,37 +7,43 @@ import {
   Plus,
   Clock3,
   ChevronRight,
-  CalendarDays,
 } from 'lucide-react'
 
 import StatCard from '../components/StatCard'
 import PracticalCard from '../components/PracticalCard'
-
-const recentPracticals = [
-  {
-    title: 'Ohm’s Law and Resistance Measurement',
-    course: 'PHY 101 — General Physics',
-    date: 'Dec 10, 2026',
-    status: 'Completed',
-    contributions: 4,
-  },
-  {
-    title: 'Acid-Base Titration',
-    course: 'Chemistry · CHM 101',
-    date: 'Dec 08, 2026',
-    status: 'In Progress',
-    contributions: 3,
-  },
-  {
-    title: 'Gram Staining',
-    course: 'Microbiology · MCB 201',
-    date: 'Dec 05, 2026',
-    status: 'Completed',
-    contributions: 5,
-  },
-]
+import { getAll } from '../data/storage'
 
 export default function Dashboard({ onNavigate }) {
+  const [recentPracticals, setRecentPracticals] = useState([])
+
+  useEffect(() => {
+    let active = true
+    Promise.all([getAll('records'), getAll('practicals'), getAll('downloads')]).then(([records, practicals, downloads]) => {
+      const practicalById = new Map(practicals.map((item) => [item.id, item]))
+      downloads.forEach((item) => {
+        const prepared = item.content?.experiment?.prepared || item.content
+        if (prepared?.id && !practicalById.has(prepared.id)) practicalById.set(prepared.id, prepared)
+      })
+      const recent = records
+        .sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt))
+        .flatMap((record) => {
+          const practical = practicalById.get(record.practicalId)
+          return practical ? [{
+            title: practical.title || record.title,
+            course: practical.course || practical.department || practical.code || 'Practical',
+            date: new Date(record.updatedAt).toLocaleDateString(),
+            status: record.status === 'submitted' ? 'Completed' : 'In Progress',
+            contributions: record.participants?.length || 0,
+          }] : []
+        })
+        .slice(0, 3)
+      if (active) setRecentPracticals(recent)
+    })
+    return () => { active = false }
+  }, [])
+
+  const activePractical = recentPracticals[0]
+
   return (
     <main className="dashboard">
       <header className="welcome-section dashboard-header">
@@ -52,18 +59,18 @@ export default function Dashboard({ onNavigate }) {
           Start a practical
         </button>
       </header>
-      <section className="current-practical compact-current">
+      {activePractical && <section className="current-practical compact-current">
         <div className="current-practical-info">
           <div className="section-kicker">
             <span className="live-dot" />
             ACTIVE RECORD
           </div>
-          <h2>Ohm’s Law and Resistance Measurement</h2>
-          <p>PHY 101 — General Physics</p>
+          <h2>{activePractical.title}</h2>
+          <p>{activePractical.course}</p>
           <div className="activity-meta">
-            <span><Clock3 size={15} /> 20 minutes ago</span>
+            <span><Clock3 size={15} /> {activePractical.date}</span>
             <span className="activity-divider" />
-            <span>Draft saved locally</span>
+            <span>{activePractical.status}</span>
           </div>
           <button
             className="text-button"
@@ -72,13 +79,7 @@ export default function Dashboard({ onNavigate }) {
             Continue practical <ArrowRight size={16} />
           </button>
         </div>
-      </section>
-
-      <section className="schedule-strip">
-        <div className="schedule-title"><CalendarDays size={17} /><div><strong>Upcoming practical</strong><span>Monday, 14 Dec · 10:00</span></div></div>
-        <div className="schedule-practical"><strong>Ohm’s Law and Resistance Measurement</strong><span>Physics Laboratory · PHY 101</span></div>
-        <button className="text-button" onClick={() => onNavigate?.('Practicals')}>Open <ArrowRight size={15} /></button>
-      </section>
+      </section>}
       <section className="stats-section">
         <div className="section-heading">
           <div>
@@ -122,7 +123,7 @@ export default function Dashboard({ onNavigate }) {
             View all <ChevronRight size={16} />
           </button>
         </div>
-        <div className="practicals-grid">
+        {recentPracticals.length ? <div className="practicals-grid">
           {recentPracticals.map((practical) => (
             <PracticalCard
               key={practical.title}
@@ -130,7 +131,7 @@ export default function Dashboard({ onNavigate }) {
               onClick={() => onNavigate?.('Practicals')}
             />
           ))}
-        </div>
+        </div> : <div className="column-empty">No practical activity yet.</div>}
       </section>
     </main>
   )

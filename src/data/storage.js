@@ -55,23 +55,3 @@ export async function putOne(storeName, value) {
 export async function deleteOne(storeName, id) {
   return transaction(storeName, 'readwrite', (store) => store.delete(id))
 }
-
-export async function clearStore(storeName) {
-  return transaction(storeName, 'readwrite', (store) => store.clear())
-}
-
-export async function initializeLocalData(samplePracticals, sampleRecords) {
-  const settings = await getAll('settings')
-  const resetMarker = settings.find((item) => item.id === 'schema-reset')
-  if (resetMarker?.version === 'cleanup-v2') return
-
-  await clearStore('practicals')
-  await clearStore('downloads')
-  await clearStore('records')
-  await clearStore('syncQueue')
-  await clearStore('settings')
-
-  await Promise.all(samplePracticals.map((item) => putOne('practicals', item)))
-  await Promise.all(sampleRecords.map((item) => putOne('records', item)))
-  await putOne('settings', { id: 'schema-reset', version: 'cleanup-v2' })
-}

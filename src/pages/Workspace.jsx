@@ -17,8 +17,12 @@ export default function Workspace({ practical, sessionConfig, recordId, onBack }
     async function load() {
       let found = recordId ? await getOne('records', recordId) : null
       if (found && !practical) {
-        const storedPractical = await getOne('practicals', found.practicalId)
-        if (mounted) setWorkspacePractical(storedPractical)
+        const [storedPractical, downloaded] = await Promise.all([
+          getOne('practicals', found.practicalId),
+          getOne('downloads', found.practicalId),
+        ])
+        const downloadedPractical = downloaded?.content?.experiment?.prepared || downloaded?.content
+        if (mounted) setWorkspacePractical(storedPractical || downloadedPractical || null)
       } else if (mounted) {
         setWorkspacePractical(practical)
       }

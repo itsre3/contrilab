@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus, Copy, Edit3, Send, Share2, Cloud, X, Check, Trash2 } from 'lucide-react'
 import { getAll, putOne, deleteOne } from '../data/storage'
-import { samplePracticals } from '../data/sampleData'
 import { createClabPackage, shareClabPackage } from '../utils/clabPackage'
 import CloudShareDialog from '../components/CloudShareDialog'
 
@@ -28,10 +27,10 @@ const emptyDraft = () => ({
 })
 
 export default function Lecturer() {
-  const [practicals, setPracticals] = useState(samplePracticals)
+  const [practicals, setPracticals] = useState([])
   const [editor, setEditor] = useState(null)
   const [cloudPractical, setCloudPractical] = useState(null)
-  useEffect(() => { getAll('practicals').then((items) => { if (items.length) setPracticals(items) }) }, [])
+  useEffect(() => { getAll('practicals').then(setPracticals) }, [])
 
   async function save(practical) {
     const revisionNumber = practical.revision?.number || practical.version || 1
