@@ -1,0 +1,19 @@
+{
+  "name": "ContriLab",
+  "short_name": "ContriLab",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111210",
+  "theme_color": "#111210",
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "application/vnd.contriblab.clab+json": [".clab"]
+      }
+    }
+  ],
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
