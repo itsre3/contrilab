@@ -228,7 +228,18 @@ export default function Workspace({ practical, sessionConfig, recordId, onBack }
 function MeasurementField({ field, value, onChange }) {
   if (field.type === 'dropdown') return <label>{field.label}<select value={value} onChange={(event) => onChange(event.target.value)}><option value="">Select...</option>{field.options?.map((option) => <option key={option}>{option}</option>)}</select></label>
   if (field.type === 'yesno') return <div className="yes-no"><span>{field.label}</span><div>{['yes', 'no'].map((option) => <button key={option} className={value === option ? 'active' : ''} onClick={() => onChange(option)}>{option}</button>)}</div></div>
-  if (field.type === 'image') return <label>{field.label}<div className="image-field"><Upload size={18} /><input type="file" accept="image/*" onChange={(event) => onChange(event.target.files?.[0]?.name || '')} /><span>{value || 'Choose image'}</span></div></label>
+  if (field.type === 'image') {
+    const imageName = typeof value === 'object' ? value.name : value
+    const imageData = typeof value === 'object' ? value.dataUrl : value?.startsWith('data:') ? value : ''
+    function readImage(event) {
+      const file = event.target.files?.[0]
+      if (!file) return
+      const reader = new FileReader()
+      reader.onload = () => onChange({ name: file.name, dataUrl: reader.result })
+      reader.readAsDataURL(file)
+    }
+    return <label>{field.label}<div className="image-field"><Upload size={18} /><input type="file" accept="image/*" onChange={readImage} /><span>{imageName || 'Choose image'}</span></div>{imageData && <img className="measurement-image-preview" src={imageData} alt={imageName || field.label} />}</label>
+  }
   if (field.type === 'date') return <label>{field.label}<input type="date" value={value} onChange={(event) => onChange(event.target.value)} /></label>
   if (field.type === 'text') return <label>{field.label}<textarea value={value} onChange={(event) => onChange(event.target.value)} /></label>
   return <label>{field.label}<div className="number-unit"><input type={field.type === 'number' ? 'number' : 'text'} value={value} onChange={(event) => onChange(event.target.value)} />{field.unit && <span>{field.unit}</span>}</div></label>

@@ -11,15 +11,23 @@ function openDatabase() {
     const request = indexedDB.open(DB_NAME, DB_VERSION)
     request.onupgradeneeded = () => {
       const db = request.result
-      Array.from(db.objectStoreNames).forEach((name) => {
-        if (!stores.includes(name)) db.deleteObjectStore(name)
-      })
       stores.forEach((name) => {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' })
       })
     }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      db.onversionchange = () => {
+        db.close()
+        databasePromise = null
+      }
+      if (navigator.storage?.persist) navigator.storage.persist().catch(() => {})
+      resolve(db)
+    }
+    request.onerror = () => {
+      databasePromise = null
+      reject(request.error)
+    }
   })
   return databasePromise
 }
@@ -29,19 +37,23 @@ async function transaction(storeName, mode, action) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, mode)
     const store = tx.objectStore(storeName)
-    const request = action(store)
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+    let result
+    tx.oncomplete = () => resolve(result)
+    tx.onabort = () => reject(tx.error || new Error('The local database transaction was aborted.'))
+    tx.onerror = () => reject(tx.error || new Error('The local database transaction failed.'))
+    try {
+      const request = action(store)
+      request.onsuccess = () => { result = request.result }
+      request.onerror = () => reject(request.error)
+    } catch (error) {
+      reject(error)
+      tx.abort()
+    }
   })
 }
 
 export async function getAll(storeName) {
-  const db = await openDatabase()
-  return new Promise((resolve, reject) => {
-    const request = db.transaction(storeName, 'readonly').objectStore(storeName).getAll()
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
+  return transaction(storeName, 'readonly', (store) => store.getAll())
 }
 
 export async function getOne(storeName, id) {

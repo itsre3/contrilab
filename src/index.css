@@ -1,8 +1,6 @@
 
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
-
 :root {
-  font-family: 'DM Sans', sans-serif;
+  font-family: 'DM Sans', system-ui, sans-serif;
   color: #e8e8e5;
   background: #111210;
   font-synthesis: none;
@@ -1113,6 +1111,7 @@ button {
 .yes-no button.active { border-color: #77663c; background: #302b1e; color: var(--yellow-light); }
 .image-field { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #151613; }
 .image-field input { width: 1px; height: 1px; padding: 0; opacity: 0; }
+.measurement-image-preview { display: block; max-width: 100%; max-height: 240px; margin-top: 8px; object-fit: contain; }
 .remarks-field { margin-top: 14px; }
 
 /* CONTRIBUTIONS & SUBMISSIONS */
