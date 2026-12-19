@@ -99,30 +99,18 @@ button {
 .sidebar-brand {
   display: none;
   align-items: center;
-  gap: 10px;
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.8px;
+  min-width: 0;
+}
+
+.sidebar-brand-logo {
+  display: block;
+  width: auto;
+  height: 37px;
+  max-width: 100%;
 }
 
 .sidebar.expanded .sidebar-brand {
   display: flex;
-}
-
-.brand-icon {
-  width: 37px;
-  height: 37px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  color: var(--yellow-light);
-  background: #332b19;
-  border: 1px solid #594925;
-  border-radius: 11px;
-}
-
-.brand-highlight {
-  color: var(--yellow-light);
 }
 
 .sidebar-section-label {
@@ -701,13 +689,14 @@ button {
   .mobile-brand {
     display: flex;
     align-items: center;
-    gap: 9px;
-    font-size: 16px;
-    font-weight: 800;
+    min-width: 0;
   }
 
-  .mobile-brand svg {
-    color: var(--yellow-light);
+  .mobile-brand-logo {
+    display: block;
+    width: auto;
+    height: 32px;
+    max-width: 100%;
   }
 
   .welcome-section {

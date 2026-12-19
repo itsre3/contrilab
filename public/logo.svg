@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="228" height="56" viewBox="0 0 228 56" fill="none">
+  <rect x="1" y="1" width="54" height="54" rx="14" fill="#191A17" stroke="#4A4028" stroke-width="2"/>
+  <path d="M27.5 27.5 16 16M28.5 27.5 40 16M28 29v12" stroke="#C5A044" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="11" y="11" width="10" height="10" rx="3" fill="#DFBD62"/>
+  <rect x="35" y="11" width="10" height="10" rx="3" fill="#DFBD62"/>
+  <rect x="23" y="38" width="10" height="10" rx="3" fill="#DFBD62"/>
+  <path d="m28 20 8 4.5v9L28 38l-8-4.5v-9L28 20Z" fill="#C5A044"/>
+  <circle cx="28" cy="29" r="3" fill="#191A17"/>
+  <text x="69" y="37" fill="#E8E8E5" font-family="DM Sans, system-ui, sans-serif" font-size="29" font-weight="800" letter-spacing="-1.4">Contri<tspan fill="#DFBD62">Lab</tspan></text>
+</svg>

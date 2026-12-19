@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from 'react'
-import { Menu, Microscope } from 'lucide-react'
+import { Menu } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import Dashboard from './pages/Dashboard'
 import Practicals from './pages/Practicals'
@@ -96,10 +96,7 @@ export default function App() {
           </button>
 
           <div className="mobile-brand">
-            <Microscope size={19} />
-            <span>
-              Contri<span className="brand-highlight">Lab</span>
-            </span>
+            <img className="mobile-brand-logo" src="/logo.svg" alt="ContriLab" />
           </div>
         </header>
 

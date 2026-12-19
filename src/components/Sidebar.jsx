@@ -4,7 +4,6 @@ import {
   FlaskConical,
   GitBranch,
   FileText,
-  Microscope,
   Menu,
   X,
   Plus,
@@ -43,8 +42,7 @@ export default function Sidebar({
           </button>
 
           <div className="sidebar-brand">
-            <div className="brand-icon"><Microscope size={21} /></div>
-            <span>Contri<span className="brand-highlight">Lab</span></span>
+            <img className="sidebar-brand-logo" src="/logo.svg" alt="ContriLab" />
           </div>
 
           <button className="mobile-nav-close" onClick={onClose}>
