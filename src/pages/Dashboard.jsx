@@ -15,10 +15,14 @@ import { getAll } from '../data/storage'
 
 export default function Dashboard({ onNavigate }) {
   const [recentPracticals, setRecentPracticals] = useState([])
+  const [activityCounts, setActivityCounts] = useState(null)
+  const [activityError, setActivityError] = useState(false)
 
   useEffect(() => {
     let active = true
     Promise.all([getAll('records'), getAll('practicals'), getAll('downloads')]).then(([records, practicals, downloads]) => {
+      const submittedCount = records.filter((record) => record.status === 'submitted').length
+      const unsubmittedCount = records.filter((record) => record.status !== 'submitted').length
       const practicalById = new Map(practicals.map((item) => [item.id, item]))
       downloads.forEach((item) => {
         const prepared = item.content?.experiment?.prepared || item.content
@@ -33,22 +37,37 @@ export default function Dashboard({ onNavigate }) {
             course: practical.course || practical.department || practical.code || 'Practical',
             date: new Date(record.updatedAt).toLocaleDateString(),
             status: record.status === 'submitted' ? 'Completed' : 'In Progress',
-            contributions: record.participants?.length || 0,
           }] : []
         })
         .slice(0, 3)
-      if (active) setRecentPracticals(recent)
+      if (active) {
+        setActivityCounts({
+          submitted: submittedCount,
+          records: records.length,
+          unsubmitted: unsubmittedCount,
+        })
+        setRecentPracticals(recent)
+      }
     })
+      .catch(() => {
+        if (active) setActivityError(true)
+      })
     return () => { active = false }
   }, [])
 
   const activePractical = recentPracticals[0]
+  const today = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date()).toUpperCase().replace(', ', ' · ')
 
   return (
     <main className="dashboard">
       <header className="welcome-section dashboard-header">
         <div>
-          <span className="eyebrow">MONDAY · 14 DECEMBER 2026</span>
+          <span className="eyebrow">{today}</span>
           <h1>Laboratory workspace</h1>
         </div>
         <button
@@ -87,28 +106,32 @@ export default function Dashboard({ onNavigate }) {
             <p>A snapshot of your practical activity.</p>
           </div>
         </div>
-        <div className="stats-grid">
-          <StatCard
-            title="Practicals completed"
-            value="08"
-            icon={FlaskConical}
-            trend="+2"
-            description="this month"
-          />
-          <StatCard
-            title="My contributions"
-            value="24"
-            icon={GitBranch}
-            trend="+6"
-            description="this month"
-          />
-          <StatCard
-            title="Pending submissions"
-            value="02"
-            icon={FileClock}
-            description="Awaiting submission"
-          />
-        </div>
+        {activityCounts ? (
+          <div className="stats-grid">
+            <StatCard
+              title="Submitted practicals"
+              value={activityCounts.submitted}
+              icon={FlaskConical}
+              description="Genuinely submitted records"
+            />
+            <StatCard
+              title="Practical records"
+              value={activityCounts.records}
+              icon={GitBranch}
+              description="Saved on this device"
+            />
+            <StatCard
+              title="Unsubmitted records"
+              value={activityCounts.unsubmitted}
+              icon={FileClock}
+              description="Draft or waiting to sync"
+            />
+          </div>
+        ) : activityError ? (
+          <div className="column-empty">Activity totals are unavailable.</div>
+        ) : (
+          <div className="column-empty">Loading activity totals…</div>
+        )}
       </section>
       <section className="recent-section">
         <div className="section-heading">
@@ -131,7 +154,7 @@ export default function Dashboard({ onNavigate }) {
               onClick={() => onNavigate?.('Practicals')}
             />
           ))}
-        </div> : <div className="column-empty">No practical activity yet.</div>}
+        </div> : <div className="column-empty">{activityError ? 'Practical activity is unavailable.' : 'No practical activity yet.'}</div>}
       </section>
     </main>
   )

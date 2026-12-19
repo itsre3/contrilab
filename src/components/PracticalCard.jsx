@@ -5,7 +5,6 @@ export default function PracticalCard({
   course,
   date,
   status = 'Completed',
-  contributions,
   onClick,
 }) {
   return (
@@ -24,7 +23,6 @@ export default function PracticalCard({
       </div>
       <div className="practical-card-footer">
         <span>{date}</span>
-        <span>{contributions} contributions</span>
       </div>
       <div className="practical-card-arrow">
         <ArrowUpRight size={17} />

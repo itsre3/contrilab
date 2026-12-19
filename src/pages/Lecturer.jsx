@@ -172,7 +172,7 @@ function PracticalEditor({ practical, onChange, onCancel, onSave }) {
     updateTable(tableIndex, 'columns', columns)
   }
   return (
-    <div className="modal-backdrop">
+    <div className="modal-backdrop editor-modal-backdrop">
       <section className="modal editor-modal">
         <div className="modal-header"><div><span className="eyebrow">{practical.status === 'draft' ? 'DRAFT' : 'NEW VERSION'}</span><h2>{practical.title || 'Create practical'}</h2></div><button className="icon-button" onClick={onCancel}><X size={18} /></button></div>
         <div className="editor-scroll">
@@ -238,4 +238,3 @@ function PracticalEditor({ practical, onChange, onCancel, onSave }) {
 function EditorList({ title, items, onItem, onAdd }) {
   return <div className="editor-block"><div className="editor-block-head"><h3>{title}</h3><button className="text-button" onClick={onAdd}><Plus size={14} /> Add</button></div>{items.map((item, index) => <input key={index} value={item} onChange={(event) => onItem(title, index, event.target.value)} />)}</div>
 }
-
