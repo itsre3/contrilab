@@ -13,6 +13,21 @@ function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex')
 }
 
+function createShareCode() {
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+  let code
+  do {
+    const bytes = crypto.randomBytes(6)
+    const suffix = [...bytes].map((byte) => alphabet[byte % alphabet.length]).join('')
+    code = `CLAB-${suffix}`
+  } while (db.prepare('SELECT 1 FROM shares WHERE id = ? COLLATE NOCASE').get(code))
+  return code
+}
+
+function isValidShareCode(code) {
+  return /^CLAB-[A-Z0-9]{6}$/.test(code) || /^[A-Z0-9_-]{12}$/.test(code)
+}
+
 function catalogueMetadata(packageData) {
   const practical = packageData.experiment.prepared
   return {
@@ -77,11 +92,6 @@ function publicShare(row) {
   }
 }
 
-function shareUrl(_request, shareId) {
-  if (config.publicBaseUrl) return `${config.publicBaseUrl.replace(/\/$/, '')}/practical/${shareId}`
-  return `/practical/${shareId}`
-}
-
 sharesRouter.post('/', express.json({ limit: '25kb' }), authenticateInstallation, (request, response) => {
   const filename = typeof request.body?.filename === 'string'
     ? request.body.filename.trim().replace(/[\0\r\n"]/g, '')
@@ -93,7 +103,27 @@ sharesRouter.post('/', express.json({ limit: '25kb' }), authenticateInstallation
     return
   }
 
-  const shareId = crypto.randomBytes(9).toString('base64url')
+  const packageHash = request.body?.packageHash
+  if (packageHash !== undefined && !/^[a-f0-9]{64}$/i.test(packageHash)) {
+    response.status(400).json({ error: 'A valid package hash is required.' })
+    return
+  }
+  if (packageHash) {
+    const existing = db.prepare(`
+      SELECT id
+      FROM shares
+      WHERE installation_id = ? AND sha256 = ? AND status = 'confirmed'
+        AND revoked_at IS NULL
+      ORDER BY confirmed_at DESC
+      LIMIT 1
+    `).get(request.installation.id, packageHash.toLowerCase())
+    if (existing) {
+      response.json({ id: existing.id, code: existing.id, status: 'confirmed', reused: true })
+      return
+    }
+  }
+
+  const shareId = createShareCode()
   const storageKey = `packages/${crypto.randomUUID()}.clab`
   const now = new Date().toISOString()
 
@@ -105,7 +135,6 @@ sharesRouter.post('/', express.json({ limit: '25kb' }), authenticateInstallation
 
   response.status(201).json({
     id: shareId,
-    shareUrl: shareUrl(request, shareId),
   })
 })
 
@@ -194,6 +223,37 @@ sharesRouter.get('/package/:stableId/download', (request, response) => {
   const filename = `${row.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'experiment'}.clab`
   response.setHeader('Content-Type', 'application/vnd.contriblab.clab+json')
   response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+  response.send(content)
+})
+
+sharesRouter.get('/code/:code/download', (request, response) => {
+  const code = String(request.params.code || '').trim().toUpperCase()
+  if (!isValidShareCode(code)) {
+    response.status(400).json({ error: 'Enter a valid share code, such as CLAB-7K92PX.' })
+    return
+  }
+
+  const share = db.prepare(`
+    SELECT id, filename, storage_key, file_size, sha256, status, revoked_at
+    FROM shares
+    WHERE id = ? COLLATE NOCASE
+  `).get(code)
+  if (!share || share.status !== 'confirmed' || share.revoked_at) {
+    response.status(404).json({ error: 'No active practical package was found for this code.' })
+    return
+  }
+  if (!packageStorage.exists(share.storage_key)) {
+    response.status(404).json({ error: 'The practical package is unavailable on the server.' })
+    return
+  }
+
+  const content = packageStorage.retrieve(share.storage_key)
+  if (content.length !== share.file_size || sha256(content) !== share.sha256) {
+    response.status(409).json({ error: 'The stored practical package could not be verified.' })
+    return
+  }
+  response.setHeader('Content-Type', 'application/vnd.contriblab.clab+json')
+  response.setHeader('Content-Disposition', `attachment; filename="${share.filename.replaceAll('"', '')}"`)
   response.send(content)
 })
 
@@ -401,7 +461,7 @@ sharesRouter.post('/:id/confirm',
 
     response.json({
       id: share.id,
-      shareUrl: shareUrl(request, share.id),
+      code: share.id,
       status: 'confirmed',
     })
   },

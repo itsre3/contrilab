@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, Search, SlidersHorizontal, Users, X, Check, ArrowRight, Upload, Cloud, CloudOff } from 'lucide-react'
+import { Download, Search, SlidersHorizontal, Users, X, Check, ArrowRight, Upload, Cloud, CloudOff, KeyRound } from 'lucide-react'
 import { getAll, getOne, putOne, deleteOne } from '../data/storage'
-import { readClabFile, validateClabPackage } from '../utils/clabPackage'
+import { clabFileName, readClabFile, validateClabPackage } from '../utils/clabPackage'
 
 export default function Practicals({ onOpenWorkspace }) {
   const [tab, setTab] = useState('available')
@@ -19,6 +19,9 @@ export default function Practicals({ onOpenWorkspace }) {
   const [startTarget, setStartTarget] = useState(null)
   const [importConflict, setImportConflict] = useState(null)
   const [importMessage, setImportMessage] = useState('')
+  const [showCodeImport, setShowCodeImport] = useState(false)
+  const [shareCodeInput, setShareCodeInput] = useState('')
+  const [importingCode, setImportingCode] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -98,12 +101,17 @@ export default function Practicals({ onOpenWorkspace }) {
   })
 
   async function downloadPractical(practical) {
-    if (downloadedIds.has(practical.id)) return
+    if (downloadedIds.has(practical.id)) {
+      return downloads.find((entry) => entry.id === practical.id)?.content
+    }
     if (!isOnline) throw new Error('This practical is not available to download while offline.')
     setDownloading((items) => new Set(items).add(practical.id))
     try {
       const response = await fetch(`/api/shares/package/${encodeURIComponent(practical.id)}/download`)
-      if (!response.ok) throw new Error('The practical package could not be downloaded.')
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}))
+        throw new Error(result.error || 'The practical package could not be downloaded.')
+      }
       const packageData = validateClabPackage(await response.json())
       if (packageData.experiment.stableId !== practical.id) throw new Error('The downloaded package does not match this catalogue entry.')
       const entry = {
@@ -115,6 +123,7 @@ export default function Practicals({ onOpenWorkspace }) {
       }
       await putOne('downloads', entry)
       setDownloads((items) => [...items.filter((item) => item.id !== entry.id), entry])
+      return packageData
     } finally {
       setDownloading((items) => {
         const next = new Set(items)
@@ -128,6 +137,18 @@ export default function Practicals({ onOpenWorkspace }) {
     await deleteOne('downloads', practical.id)
     setDownloads((items) => items.filter((item) => item.id !== practical.id))
     setCatalogueMessage(`${practical.title} removed from offline downloads.`)
+  }
+
+  async function downloadAndOpen(practical) {
+    try {
+      const packageData = await downloadPractical(practical)
+      const prepared = packageData?.experiment?.prepared || packageData?.prepared
+      if (!prepared) throw new Error('The downloaded package does not contain a practical.')
+      setSelected({ ...practical, ...prepared, isCatalog: true })
+      setCatalogueMessage(`${practical.title} downloaded for offline use.`)
+    } catch (error) {
+      setCatalogueMessage(error.message || 'The practical could not be downloaded.')
+    }
   }
 
   async function downloadAll() {
@@ -150,7 +171,9 @@ export default function Practicals({ onOpenWorkspace }) {
   function showDetails(item) {
     const downloaded = downloads.find((entry) => entry.id === item.id)
     const content = downloaded?.content?.experiment?.prepared || downloaded?.content
-    setSelected(content ? { ...item, ...content, shareId: item.shareId, isCatalog: item.isCatalog } : item)
+    setSelected(content && (downloaded || !item.isCatalog)
+      ? { ...item, ...content, shareId: item.shareId, isCatalog: item.isCatalog }
+      : item)
   }
 
   async function importPackageFile(file) {
@@ -164,8 +187,8 @@ export default function Practicals({ onOpenWorkspace }) {
       if (existing) {
         const existingRevision = existing.revision?.number || existing.version || 1
         if (incomingRevision !== existingRevision) {
-          setImportConflict({ packageData, existing, incomingRevision, existingRevision })
-          return
+          setImportConflict({ packageData, filename: file.name, existing, incomingRevision, existingRevision })
+          return true
         }
       }
 
@@ -178,18 +201,21 @@ export default function Practicals({ onOpenWorkspace }) {
           JSON.stringify(existingRecord) !== JSON.stringify(packageData.experiment.working)) {
           setImportConflict({
             packageData,
+            filename: file.name,
             existing,
             existingRevision: existing?.revision?.number || existing?.version || 1,
             incomingRevision,
             independentChanges: true,
           })
-          return
+          return true
         }
       }
 
-      await applyPackageImport(packageData)
+      await applyPackageImport(packageData, file.name)
+      return true
     } catch (error) {
       setImportMessage(error.message || 'The selected package could not be imported.')
+      return false
     }
   }
 
@@ -199,8 +225,15 @@ export default function Practicals({ onOpenWorkspace }) {
     if (file) importPackageFile(file)
   }
 
-  async function applyPackageImport(packageData) {
+  async function applyPackageImport(packageData, filename = null) {
     const prepared = packageData.experiment.prepared
+    const packageFilename = filename || clabFileName(prepared)
+    const download = {
+      id: packageData.experiment.stableId,
+      filename: packageFilename,
+      downloadedAt: new Date().toISOString(),
+      content: packageData,
+    }
     await putOne('practicals', {
       ...prepared,
       id: packageData.experiment.stableId,
@@ -208,6 +241,7 @@ export default function Practicals({ onOpenWorkspace }) {
       version: packageData.experiment.revision?.number || prepared.version || 1,
       updatedAt: packageData.exportedAt,
     })
+    await putOne('downloads', download)
 
     if (packageData.experiment.working) {
       await putOne('records', {
@@ -220,8 +254,40 @@ export default function Practicals({ onOpenWorkspace }) {
       { ...prepared, id: packageData.experiment.stableId, revision: packageData.experiment.revision },
       ...items.filter((item) => item.id !== packageData.experiment.stableId),
     ])
+    setDownloads((items) => [...items.filter((item) => item.id !== download.id), download])
     setImportConflict(null)
     setImportMessage('Experiment package imported locally.')
+  }
+
+  async function importUsingCode() {
+    const code = shareCodeInput.trim().toUpperCase()
+    if (!/^CLAB-[A-Z0-9]{6}$/.test(code) && !/^[A-Z0-9_-]{12}$/.test(code)) {
+      setImportMessage('Enter a valid share code, such as CLAB-7K92PX.')
+      return
+    }
+
+    setImportingCode(true)
+    setImportMessage('')
+    try {
+      const response = await fetch(`/api/shares/code/${encodeURIComponent(code)}/download`)
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}))
+        throw new Error(result.error || 'The practical package could not be downloaded.')
+      }
+      const blob = await response.blob()
+      const disposition = response.headers.get('Content-Disposition') || ''
+      const filename = disposition.match(/filename="([^"]+)"/i)?.[1] || 'shared-practical.clab'
+      const file = new File([blob], filename, { type: 'application/vnd.contriblab.clab+json' })
+      const imported = await importPackageFile(file)
+      if (imported) {
+        setShowCodeImport(false)
+        setShareCodeInput('')
+      }
+    } catch (error) {
+      setImportMessage(error.message || 'The practical could not be imported using this code.')
+    } finally {
+      setImportingCode(false)
+    }
   }
 
   return (
@@ -241,6 +307,9 @@ export default function Practicals({ onOpenWorkspace }) {
             Import .clab
             <input type="file" accept="*/*" onChange={importPackage} />
           </label>
+          <button className="secondary-button" onClick={() => { setImportMessage(''); setShowCodeImport(true) }}>
+            <KeyRound size={16} /> Import using code
+          </button>
         </div>
       </header>
 
@@ -312,16 +381,58 @@ export default function Practicals({ onOpenWorkspace }) {
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setSelected(null)}>
           <section className="modal detail-modal" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-header"><div><span className="course-code">{selected.code}</span><h2>{selected.title}</h2></div><button className="icon-button" onClick={() => setSelected(null)}><X size={18} /></button></div>
-            <div className="detail-columns">
-              <div><h3>Objectives</h3>{selected.objectives?.length ? <ul>{selected.objectives.map((text) => <li key={text}>{text}</li>)}</ul> : <p>No objectives available.</p>}</div>
-              <div><h3>Equipment & resources</h3>{selected.resources?.length ? <ul>{selected.resources.map((text) => <li key={text}>{text}</li>)}</ul> : <p>No resources available.</p>}</div>
+            <p>{selected.description || 'No description available.'}</p>
+            <div className="library-meta">
+              {selected.department && <span>{selected.department}</span>}
+              {selected.duration && <span>{selected.duration}</span>}
+              {selected.academicSession && <span>{selected.academicSession}</span>}
+              {selected.version && <span>v{selected.version}</span>}
             </div>
-            {selected.safety?.length > 0 && <div className="safety-note"><strong>Safety</strong>{selected.safety.map((text) => <p key={text}>{text}</p>)}</div>}
+            {selected.isCatalog && !downloadedIds.has(selected.id) ? (
+              <p className="form-hint">Download this practical to view its objectives, resources and full procedure.</p>
+            ) : (
+              <>
+                <div className="detail-columns">
+                  <div><h3>Objectives</h3>{selected.objectives?.length ? <ul>{selected.objectives.map((text) => <li key={text}>{text}</li>)}</ul> : <p>No objectives available.</p>}</div>
+                  <div><h3>Equipment & resources</h3>{selected.resources?.length ? <ul>{selected.resources.map((text) => <li key={text}>{text}</li>)}</ul> : <p>No resources available.</p>}</div>
+                </div>
+                {selected.safety?.length > 0 && <div className="safety-note"><strong>Safety</strong>{selected.safety.map((text) => <p key={text}>{text}</p>)}</div>}
+              </>
+            )}
             <div className="modal-actions">
-              {selected.isCatalog && <button className="secondary-button" disabled={!downloadedIds.has(selected.id) && (!isOnline || downloading.has(selected.id))} onClick={() => downloadedIds.has(selected.id) ? removeDownload(selected) : downloadPractical(selected).then(() => setCatalogueMessage(`${selected.title} downloaded for offline use.`)).catch((error) => setCatalogueMessage(error.message))}>{downloadedIds.has(selected.id) ? 'Remove offline copy' : 'Download offline'}</button>}
-              <button className="primary-button" disabled={selected.isCatalog && !downloadedIds.has(selected.id)} onClick={() => setStartTarget(selected)}>Start practical <ArrowRight size={16} /></button>
+              {selected.isCatalog && !downloadedIds.has(selected.id) ? (
+                <button className="primary-button" disabled={!isOnline || downloading.has(selected.id)} onClick={() => downloadAndOpen(selected)}>
+                  <Download size={16} /> {downloading.has(selected.id) ? 'Downloading…' : 'Download practical'}
+                </button>
+              ) : (
+                <>
+                  {selected.isCatalog && <button className="secondary-button" onClick={() => removeDownload(selected)}>Remove offline copy</button>}
+                  <button className="primary-button" onClick={() => setStartTarget(selected)}>Start practical <ArrowRight size={16} /></button>
+                </>
+              )}
             </div>
-            {selected.isCatalog && !downloadedIds.has(selected.id) && <p className="form-hint">Download this practical before starting an offline session.</p>}
+          </section>
+        </div>
+      )}
+
+      {showCodeImport && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setShowCodeImport(false)}>
+          <section className="modal" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div><span className="eyebrow">PRACTICAL IMPORT</span><h2>Import using code</h2></div>
+              <button className="icon-button" onClick={() => setShowCodeImport(false)} aria-label="Close code import"><X size={18} /></button>
+            </div>
+            <p>Enter the share code for a .clab practical package.</p>
+            <label>Share code
+              <input value={shareCodeInput} onChange={(event) => setShareCodeInput(event.target.value)} placeholder="CLAB-7K92PX" autoCapitalize="characters" />
+            </label>
+            {importMessage && <div className="inline-notice"><CloudOff size={15} /><span>{importMessage}</span></div>}
+            <div className="modal-actions">
+              <button className="secondary-button" onClick={() => setShowCodeImport(false)}>Cancel</button>
+              <button className="primary-button" disabled={importingCode || !isOnline} onClick={importUsingCode}>
+                <Download size={16} /> {importingCode ? 'Importing…' : 'Download and import'}
+              </button>
+            </div>
           </section>
         </div>
       )}
@@ -344,7 +455,7 @@ export default function Practicals({ onOpenWorkspace }) {
             </p>
             <div className="modal-actions">
               <button className="secondary-button" onClick={() => setImportConflict(null)}>Keep local</button>
-              <button className="primary-button" onClick={() => applyPackageImport(importConflict.packageData)}>Replace local</button>
+              <button className="primary-button" onClick={() => applyPackageImport(importConflict.packageData, importConflict.filename)}>Replace local</button>
             </div>
           </section>
         </div>

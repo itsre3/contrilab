@@ -58,14 +58,18 @@ async function apiRequest(path, options = {}, identity = null) {
 
 export async function createCloudShare(packageData, filename) {
   const identity = await ensureInstallationIdentity()
+  const packageText = JSON.stringify(packageData, null, 2)
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(packageText))
+  const packageHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
   const initiated = await apiRequest('/api/shares', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filename }),
+    body: JSON.stringify({ filename, packageHash }),
   }, identity)
   const share = await initiated.json()
+  if (share.reused) return share
 
-  const blob = new Blob([JSON.stringify(packageData, null, 2)], {
+  const blob = new Blob([packageText], {
     type: 'application/vnd.contriblab.clab+json',
   })
   const uploaded = await apiRequest(`/api/shares/${encodeURIComponent(share.id)}/upload`, {

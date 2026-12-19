@@ -43,7 +43,13 @@ export function validateClabPackage(value) {
 export async function readClabFile(file) {
   if (!file.name.toLowerCase().endsWith('.clab')) throw new Error('Choose a file with the .clab extension.')
   const text = await file.text()
-  return validateClabPackage(JSON.parse(text))
+  let value
+  try {
+    value = JSON.parse(text)
+  } catch {
+    throw new Error('The .clab package is not valid JSON.')
+  }
+  return validateClabPackage(value)
 }
 
 export function clabFileName(practical) {

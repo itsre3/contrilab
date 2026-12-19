@@ -5,7 +5,8 @@ import { createCloudShare } from '../utils/cloudSharing'
 
 export default function CloudShareDialog({ practical, workingRecord = null, onClose }) {
   const [status, setStatus] = useState('idle')
-  const [shareUrl, setShareUrl] = useState('')
+  const [shareCode, setShareCode] = useState('')
+  const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
 
   async function createShare() {
@@ -18,7 +19,7 @@ export default function CloudShareDialog({ practical, workingRecord = null, onCl
         source: workingRecord ? 'local-workspace' : 'prepared-practical',
       })
       const result = await createCloudShare(packageData, clabFileName(practical))
-      setShareUrl(result.shareUrl)
+      setShareCode(result.code)
       setStatus('success')
     } catch (shareError) {
       setError(shareError.message || 'Cloud sharing is unavailable.')
@@ -26,8 +27,14 @@ export default function CloudShareDialog({ practical, workingRecord = null, onCl
     }
   }
 
-  async function copyLink() {
-    await navigator.clipboard?.writeText(shareUrl)
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(shareCode)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    } catch {
+      setError('Clipboard access is unavailable. Select the code above to copy it.')
+    }
   }
 
   return (
@@ -42,15 +49,16 @@ export default function CloudShareDialog({ practical, workingRecord = null, onCl
         </div>
 
         {status === 'idle' && (
-          <p className="conflict-copy">Create an online snapshot of this package. Offline device sharing remains available separately.</p>
+          <p className="conflict-copy">Upload this complete .clab package and share it using a short code.</p>
         )}
         {status === 'loading' && <div className="inline-notice"><Cloud size={15} /><span>Uploading package...</span></div>}
         {status === 'error' && <div className="inline-notice"><X size={15} /><span>{error}</span></div>}
         {status === 'success' && (
           <div className="cloud-share-result">
-            <span><Check size={16} /> Package uploaded and share link ready</span>
-            <input readOnly value={shareUrl} onFocus={(event) => event.target.select()} />
-            <button className="secondary-button" onClick={copyLink}><Copy size={15} /> Copy link</button>
+            <span><Check size={16} /> Package ready to share</span>
+            <input readOnly value={shareCode} onFocus={(event) => event.target.select()} aria-label="Practical share code" />
+            <button className="secondary-button" onClick={copyCode}><Copy size={15} /> {copied ? 'Copied' : 'Copy code'}</button>
+            {error && <p className="form-hint">{error}</p>}
           </div>
         )}
 
@@ -58,7 +66,7 @@ export default function CloudShareDialog({ practical, workingRecord = null, onCl
           <button className="secondary-button" onClick={onClose}>Close</button>
           {status !== 'success' && (
             <button className="primary-button" disabled={status === 'loading'} onClick={createShare}>
-              <Cloud size={16} /> Upload to cloud
+              <Cloud size={16} /> Create share code
             </button>
           )}
         </div>
